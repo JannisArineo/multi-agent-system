@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Agent System</title>
+  <style>
+    /* ── Reset & base ─────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-primary:    #212121;
+      --bg-secondary:  #2f2f2f;
+      --bg-sidebar:    #171717;
+      --bg-input:      #2f2f2f;
+      --bg-user-msg:   #2f2f2f;
+      --border:        #3d3d3d;
+      --text-primary:  #ececec;
+      --text-muted:    #8e8ea0;
+      --accent:        #10a37f;
+      --accent-hover:  #0d8a6c;
+      --danger:        #ef4444;
+      --supervisor:    #a78bfa;
+      --research:      #60a5fa;
+      --execution:     #34d399;
+      --font:          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --radius:        0.75rem;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: var(--font);
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    /* ── Layout ───────────────────────────────────────────────── */
+    .layout { display: flex; height: 100vh; overflow: hidden; }
+
+    /* ── Sidebar ──────────────────────────────────────────────── */
+    .sidebar {
+      width: 260px;
+      min-width: 260px;
+      background: var(--bg-sidebar);
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      padding: 1rem 0.75rem;
+      gap: 0.5rem;
+    }
+
+    .sidebar-header {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 0.25rem 0.5rem;
+      margin-bottom: 0.25rem;
+    }
+
+    .new-chat-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.65rem 0.75rem;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-primary);
+      cursor: pointer;
+      font-size: 0.875rem;
+      transition: background 0.15s;
+      width: 100%;
+    }
+    .new-chat-btn:hover { background: var(--bg-secondary); }
+    .new-chat-btn svg { flex-shrink: 0; }
+
+    /* Agent status panel */
+    .agent-panel {
+      margin-top: auto;
+      border-top: 1px solid var(--border);
+      padding-top: 0.75rem;
+    }
+
+    .agent-panel-title {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 0.5rem;
+    }
+
+    .agent-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 0.25rem;
+      border-radius: 0.5rem;
+      font-size: 0.8rem;
+    }
+
+    .agent-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--border);
+      flex-shrink: 0;
+      transition: background 0.2s;
+    }
+    .agent-dot.idle     { background: var(--border); }
+    .agent-dot.working  { background: var(--accent); animation: pulse 1s infinite; }
+    .agent-dot.done     { background: var(--execution); }
+    .agent-dot.error    { background: var(--danger); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.35; }
+    }
+
+    .agent-label { flex: 1; color: var(--text-primary); }
+    .agent-status-text { font-size: 0.7rem; color: var(--text-muted); }
+
+    /* ── Main chat area ───────────────────────────────────────── */
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      padding: 0.85rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      gap: 0.75rem;
+    }
+    .topbar-title { font-size: 1rem; font-weight: 600; }
+    .model-badge {
+      font-size: 0.72rem;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
+      color: var(--text-muted);
+    }
+
+    /* Messages container */
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 2rem 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      scroll-behavior: smooth;
+    }
+
+    /* Empty state */
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      color: var(--text-muted);
+      padding: 2rem;
+      text-align: center;
+    }
+    .empty-state h2 { font-size: 1.5rem; color: var(--text-primary); }
+    .empty-state p  { max-width: 400px; }
+
+    /* Individual message */
+    .message {
+      padding: 1.25rem 0;
+      animation: fadeIn 0.2s ease;
+    }
+    .message.user     { background: transparent; }
+    .message.assistant { background: transparent; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .message-inner {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+      display: flex;
+      gap: 1rem;
+    }
+
+    .avatar {
+      width: 30px; height: 30px;
+      border-radius: 0.35rem;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      font-weight: 700;
+      margin-top: 0.1rem;
+    }
+    .avatar.user      { background: #5b6acd; color: #fff; }
+    .avatar.assistant { background: var(--accent); color: #fff; }
+
+    .message-body { flex: 1; min-width: 0; }
+    .message-role {
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+      color: var(--text-muted);
+    }
+    .message-content { white-space: pre-wrap; word-break: break-word; }
+
+    /* Markdown-like code blocks */
+    .message-content pre {
+      background: #1a1a1a;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      padding: 1rem;
+      overflow-x: auto;
+      margin: 0.75rem 0;
+    }
+    .message-content code {
+      font-family: "JetBrains Mono", "Fira Code", monospace;
+      font-size: 0.85em;
+      background: #1a1a1a;
+      padding: 0.1em 0.3em;
+      border-radius: 3px;
+    }
+    .message-content pre code {
+      background: transparent;
+      padding: 0;
+    }
+
+    /* Status message (agent working) */
+    .status-msg {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 0.4rem 1.5rem 0.4rem calc(1.5rem + 30px + 1rem);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .status-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulse 1s infinite;
+      flex-shrink: 0;
+    }
+
+    /* Typing indicator */
+    .typing-indicator {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      padding: 0.2rem 0;
+    }
+    .typing-indicator span {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      animation: bounce 1.2s infinite;
+    }
+    .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 60%, 100% { transform: translateY(0); }
+      30%           { transform: translateY(-5px); }
+    }
+
+    /* ── Input area ───────────────────────────────────────────── */
+    .input-area {
+      border-top: 1px solid var(--border);
+      padding: 1rem 1.5rem 1.25rem;
+    }
+
+    .input-wrapper {
+      max-width: 760px;
+      margin: 0 auto;
+      position: relative;
+    }
+
+    .input-box {
+      display: flex;
+      align-items: flex-end;
+      gap: 0.75rem;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.65rem 0.65rem 0.65rem 1rem;
+      transition: border-color 0.15s;
+    }
+    .input-box:focus-within { border-color: var(--accent); }
+
+    #messageInput {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text-primary);
+      font-family: var(--font);
+      font-size: 0.95rem;
+      line-height: 1.5;
+      resize: none;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+    #messageInput::placeholder { color: var(--text-muted); }
+
+    .send-btn {
+      width: 34px; height: 34px;
+      border-radius: 0.5rem;
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    .send-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .input-hint {
+      text-align: center;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-top: 0.5rem;
+    }
+
+    /* ── Scrollbar ────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── Responsive ───────────────────────────────────────────── */
+    @media (max-width: 640px) {
+      .sidebar { display: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="layout">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-header">Multi-Agent System</div>
+
+    <button class="new-chat-btn" onclick="newChat()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      New Chat
+    </button>
+
+    <div class="agent-panel">
+      <div class="agent-panel-title">Agent Status</div>
+
+      <div class="agent-row" id="sidebar-supervisor">
+        <div class="agent-dot idle" id="dot-supervisor"></div>
+        <span class="agent-label">Supervisor</span>
+        <span class="agent-status-text" id="status-supervisor">idle</span>
+      </div>
+
+      <div class="agent-row" id="sidebar-research">
+        <div class="agent-dot idle" id="dot-research"></div>
+        <span class="agent-label">Research</span>
+        <span class="agent-status-text" id="status-research">idle</span>
+      </div>
+
+      <div class="agent-row" id="sidebar-execution">
+        <div class="agent-dot idle" id="dot-execution"></div>
+        <span class="agent-label">Execution</span>
+        <span class="agent-status-text" id="status-execution">idle</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Top bar -->
+    <div class="topbar">
+      <span class="topbar-title">Multi-Agent Chat</span>
+      <span class="model-badge" id="modelBadge">connecting...</span>
+    </div>
+
+    <!-- Messages -->
+    <div class="messages" id="messages">
+      <div class="empty-state" id="emptyState">
+        <h2>Multi-Agent System</h2>
+        <p>Your message is analysed by the Supervisor, then delegated to specialist agents. Ask anything.</p>
+      </div>
+    </div>
+
+    <!-- Input -->
+    <div class="input-area">
+      <div class="input-wrapper">
+        <div class="input-box">
+          <textarea
+            id="messageInput"
+            rows="1"
+            placeholder="Message the agent system..."
+            onkeydown="handleKey(event)"
+            oninput="autoResize(this)"
+          ></textarea>
+          <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="22" y1="2" x2="11" y2="13"/>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+          </button>
+        </div>
+        <div class="input-hint">Supervisor → Research Agent → Execution Agent → Final Answer</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let ws = null;
+  let sessionId = crypto.randomUUID();
+  let isProcessing = false;
+  let currentStatusEl = null;
+
+  // ── WebSocket ──────────────────────────────────────────────────────────────
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws/${sessionId}`);
+
+    ws.onopen = () => {
+      console.log('WS connected');
+      fetchModel();
+    };
+
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      handleServerMessage(msg);
+    };
+
+    ws.onclose = () => {
+      console.warn('WS closed, reconnecting in 2s...');
+      document.getElementById('modelBadge').textContent = 'disconnected';
+      setTimeout(connect, 2000);
+    };
+
+    ws.onerror = (err) => {
+      console.error('WS error', err);
+    };
+  }
+
+  async function fetchModel() {
+    try {
+      const res = await fetch('/health');
+      const data = await res.json();
+      document.getElementById('modelBadge').textContent = data.model;
+    } catch (_) {
+      document.getElementById('modelBadge').textContent = 'connected';
+    }
+  }
+
+  // ── Message handling ───────────────────────────────────────────────────────
+  function handleServerMessage(msg) {
+    switch (msg.type) {
+      case 'status_update':
+        handleStatusUpdate(msg.payload);
+        break;
+      case 'final_response':
+        handleFinalResponse(msg.payload);
+        break;
+      case 'error':
+        handleError(msg.payload);
+        break;
+    }
+  }
+
+  function handleStatusUpdate(payload) {
+    const { agent_role, agent_name, status, message } = payload;
+
+    // Update sidebar dots
+    updateAgentDot(agent_role, status);
+
+    // Show inline status in messages
+    removeCurrentStatus();
+    if (status === 'working' && message) {
+      currentStatusEl = appendStatus(`${agent_name}: ${message}`);
+    }
+  }
+
+  function handleFinalResponse(payload) {
+    removeCurrentStatus();
+    resetAllDots();
+    appendAssistantMessage(payload.answer);
+    setProcessing(false);
+  }
+
+  function handleError(payload) {
+    removeCurrentStatus();
+    resetAllDots();
+    appendAssistantMessage(`⚠️ ${payload.message || 'An error occurred.'}`);
+    setProcessing(false);
+  }
+
+  // ── Send ───────────────────────────────────────────────────────────────────
+  function sendMessage() {
+    const input = document.getElementById('messageInput');
+    const text = input.value.trim();
+    if (!text || isProcessing || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+    // Hide empty state
+    document.getElementById('emptyState').style.display = 'none';
+
+    appendUserMessage(text);
+    input.value = '';
+    autoResize(input);
+
+    setProcessing(true);
+    appendTypingIndicator();
+
+    ws.send(JSON.stringify({ message: text }));
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  }
+
+  // ── DOM helpers ────────────────────────────────────────────────────────────
+  function appendUserMessage(text) {
+    const container = document.getElementById('messages');
+    container.insertAdjacentHTML('beforeend', `
+      <div class="message user">
+        <div class="message-inner">
+          <div class="avatar user">You</div>
+          <div class="message-body">
+            <div class="message-role">You</div>
+            <div class="message-content">${escapeHtml(text)}</div>
+          </div>
+        </div>
+      </div>
+    `);
+    scrollToBottom();
+  }
+
+  let typingEl = null;
+
+  function appendTypingIndicator() {
+    removeTypingIndicator();
+    const container = document.getElementById('messages');
+    const el = document.createElement('div');
+    el.className = 'message assistant';
+    el.id = 'typingIndicator';
+    el.innerHTML = `
+      <div class="message-inner">
+        <div class="avatar assistant">AI</div>
+        <div class="message-body">
+          <div class="message-role">Assistant</div>
+          <div class="typing-indicator">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+      </div>
+    `;
+    container.appendChild(el);
+    typingEl = el;
+    scrollToBottom();
+  }
+
+  function removeTypingIndicator() {
+    if (typingEl) { typingEl.remove(); typingEl = null; }
+    const old = document.getElementById('typingIndicator');
+    if (old) old.remove();
+  }
+
+  function appendAssistantMessage(text) {
+    removeTypingIndicator();
+    const container = document.getElementById('messages');
+    container.insertAdjacentHTML('beforeend', `
+      <div class="message assistant">
+        <div class="message-inner">
+          <div class="avatar assistant">AI</div>
+          <div class="message-body">
+            <div class="message-role">Assistant</div>
+            <div class="message-content">${renderMarkdown(text)}</div>
+          </div>
+        </div>
+      </div>
+    `);
+    scrollToBottom();
+  }
+
+  function appendStatus(text) {
+    const container = document.getElementById('messages');
+    const el = document.createElement('div');
+    el.className = 'status-msg';
+    el.innerHTML = `<div class="status-dot"></div><span>${escapeHtml(text)}</span>`;
+    container.appendChild(el);
+    scrollToBottom();
+    return el;
+  }
+
+  function removeCurrentStatus() {
+    if (currentStatusEl) { currentStatusEl.remove(); currentStatusEl = null; }
+  }
+
+  function updateAgentDot(role, status) {
+    const dot = document.getElementById(`dot-${role}`);
+    const label = document.getElementById(`status-${role}`);
+    if (dot) { dot.className = `agent-dot ${status}`; }
+    if (label) { label.textContent = status; }
+  }
+
+  function resetAllDots() {
+    ['supervisor', 'research', 'execution'].forEach(r => {
+      updateAgentDot(r, 'idle');
+    });
+  }
+
+  function setProcessing(val) {
+    isProcessing = val;
+    document.getElementById('sendBtn').disabled = val;
+    document.getElementById('messageInput').disabled = val;
+    if (!val) {
+      document.getElementById('messageInput').focus();
+    }
+  }
+
+  function scrollToBottom() {
+    const el = document.getElementById('messages');
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function newChat() {
+    sessionId = crypto.randomUUID();
+    document.getElementById('messages').innerHTML = `
+      <div class="empty-state" id="emptyState">
+        <h2>Multi-Agent System</h2>
+        <p>Your message is analysed by the Supervisor, then delegated to specialist agents. Ask anything.</p>
+      </div>`;
+    resetAllDots();
+    isProcessing = false;
+    document.getElementById('sendBtn').disabled = false;
+    document.getElementById('messageInput').disabled = false;
+    document.getElementById('messageInput').focus();
+    // Reconnect with new session ID
+    if (ws) ws.close();
+    connect();
+  }
+
+  function autoResize(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+    document.getElementById('sendBtn').disabled = el.value.trim() === '' || isProcessing;
+  }
+
+  // ── Simple Markdown renderer ───────────────────────────────────────────────
+  function renderMarkdown(text) {
+    let html = escapeHtml(text);
+
+    // Code blocks (```lang\n...\n```)
+    html = html.replace(/```[\w]*\n([\s\S]*?)```/g, (_, code) =>
+      `<pre><code>${code.trim()}</code></pre>`
+    );
+    // Inline code
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // Bold
+    html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    // Italic
+    html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+    // Headers
+    html = html.replace(/^### (.+)$/gm, '<h3 style="margin:0.75rem 0 0.25rem;font-size:1rem;">$1</h3>');
+    html = html.replace(/^## (.+)$/gm,  '<h2 style="margin:0.75rem 0 0.25rem;font-size:1.1rem;">$1</h2>');
+    html = html.replace(/^# (.+)$/gm,   '<h1 style="margin:0.75rem 0 0.25rem;font-size:1.2rem;">$1</h1>');
+    // Bullet lists
+    html = html.replace(/^[\-\*] (.+)$/gm, '<li style="margin-left:1.25rem;">$1</li>');
+    // Numbered lists
+    html = html.replace(/^\d+\. (.+)$/gm, '<li style="margin-left:1.25rem;">$1</li>');
+    // Line breaks (preserve)
+    html = html.replace(/\n/g, '<br>');
+
+    return html;
+  }
+
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ── Init ───────────────────────────────────────────────────────────────────
+  document.getElementById('messageInput').addEventListener('input', function () {
+    autoResize(this);
+  });
+
+  connect();
+</script>
+</body>
+</html>
